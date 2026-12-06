@@ -141,6 +141,7 @@ impl App {
             }
             KeyCode::Char('s') | KeyCode::Char('S') => {
                 self.session.start();
+                self.last_step = Instant::now();
                 self.selected = None;
                 self.cursor = 0;
                 self.level_choice = (self.session.n - core::MIN_LEVEL) as usize;
