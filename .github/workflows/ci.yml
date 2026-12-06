@@ -1,0 +1,105 @@
+name: ci
+
+on:
+  push:
+    branches: [main, v2-rewrite]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            bin: target/debug/hanoi
+          - os: windows-latest
+            bin: target/debug/hanoi.exe
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux GUI build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxkbcommon-dev libwayland-dev libx11-dev \
+            libgl1-mesa-dev libegl1-mesa-dev xvfb
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Unit tests
+        run: cargo test
+
+      - name: Build
+        run: cargo build
+
+      - name: CLI smoke test
+        shell: bash
+        env:
+          HANOI_DATA_DIR: ${{ runner.temp }}/hanoi-smoke
+        run: |
+          printf 'start 5\nbest\nmove 0 2\nhint\nstatus\nquit\n' > smoke-in.txt
+          "${{ matrix.bin }}" --cli < smoke-in.txt | tee smoke-out.txt
+          grep -q "理论最优步数: 31" smoke-out.txt
+          grep -q "建议下一步" smoke-out.txt
+          grep -q "步数: 1" smoke-out.txt
+          if grep -q "错误:" smoke-out.txt; then
+            echo "发现错误输出"
+            exit 1
+          fi
+
+      - name: TUI headless selftest
+        shell: bash
+        env:
+          HANOI_DATA_DIR: ${{ runner.temp }}/hanoi-smoke
+          HANOI_TUI_SELFTEST: "1"
+        run: |
+          "${{ matrix.bin }}" --tui | tee tui-out.txt
+          grep -q "SELFTEST OK" tui-out.txt
+          if grep -q "SELFTEST FAILED" tui-out.txt; then
+            echo "TUI 自检失败"
+            exit 1
+          fi
+
+      - name: GUI smoke test (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 3
+        env:
+          HANOI_GUI_SELFTEST: "1"
+          HANOI_DATA_DIR: ${{ runner.temp }}/hanoi-smoke
+        run: xvfb-run -a "${{ matrix.bin }}" --gui
+
+      - name: GUI smoke test (Windows, best effort)
+        if: runner.os == 'Windows'
+        timeout-minutes: 3
+        continue-on-error: true
+        env:
+          HANOI_GUI_SELFTEST: "1"
+          HANOI_DATA_DIR: ${{ runner.temp }}/hanoi-smoke
+        run: "& ./target/debug/hanoi.exe --gui"
+        shell: pwsh
