@@ -1,0 +1,40 @@
+[package]
+name = "hanoi"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "汉诺塔游戏：图形界面 / 命令行 / 终端界面，单文件分发"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/illagerCPR/hanoi"
+readme = "README.md"
+
+[dependencies]
+chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
+eframe = { version = "0.38.0", default-features = false, features = [
+    "default_fonts",
+    "glow",
+    "system_fonts",
+    "wayland",
+    "x11",
+] }
+image = { version = "0.25.9", default-features = false, features = ["ico"] }
+ratatui = "0.30.2"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+unicode-width = "0.2.3"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = 3
+panic = "abort"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[build-dependencies]
+winresource = "0.1.34"
