@@ -152,10 +152,12 @@ impl App {
                 });
             }
             KeyCode::Char('p') | KeyCode::Char('P') => {
+                let running = self.session.mode == Mode::Auto && self.session.auto_running;
                 self.session.toggle_pause();
-                if self.session.mode == Mode::Auto && self.session.auto_running {
+                if running {
+                    // 暂停状态由状态栏统一展示，这里只提示如何继续，避免文案重复
                     self.set_message(if self.session.auto_paused {
-                        "已暂停"
+                        "按 P 继续"
                     } else {
                         "继续演示"
                     });
@@ -369,7 +371,7 @@ impl App {
         if s.mode == Mode::Auto {
             parts.push(Span::raw(format!("间隔 {:.1}s  ", s.interval)));
             if s.auto_paused {
-                parts.push(Span::styled("已暂停", Style::default().fg(Color::Yellow)));
+                parts.push(Span::styled("已暂停 ", Style::default().fg(Color::Yellow)));
             }
         }
         parts.push(Span::styled(
@@ -613,24 +615,26 @@ fn draw_board(
         Rect::new(area.x, label_y, area.width, 1),
     );
 
-    // 盘子（从下往上）
-    for (peg, stack) in pegs.iter().enumerate() {
-        let visible = stack.len().min(max_rows);
-        for (row, &disk) in stack.iter().take(visible).enumerate() {
-            let y = ground_y - 1 - row as u16;
-            let mut spans = Vec::new();
-            for p in 0..3 {
-                if p == peg {
-                    spans.extend(disk_cell(disk, n, col));
-                } else {
-                    spans.push(Span::raw(" ".repeat(col as usize)));
-                }
+    // 盘子（从下往上）：每行三根柱子一次性拼好再绘制，避免后画的柱子覆盖前面的盘子
+    let max_stack = pegs
+        .iter()
+        .map(|stack| stack.len())
+        .max()
+        .unwrap_or(0)
+        .min(max_rows);
+    for row in 0..max_stack {
+        let y = ground_y - 1 - row as u16;
+        let mut spans = Vec::new();
+        for stack in pegs.iter() {
+            match stack.get(row) {
+                Some(&disk) => spans.extend(disk_cell(disk, n, col)),
+                None => spans.push(Span::raw(" ".repeat(col as usize))),
             }
-            frame.render_widget(
-                Paragraph::new(Line::from(spans)),
-                Rect::new(area.x, y, area.width, 1),
-            );
         }
+        frame.render_widget(
+            Paragraph::new(Line::from(spans)),
+            Rect::new(area.x, y, area.width, 1),
+        );
     }
 }
 
@@ -650,6 +654,27 @@ fn draw_popup(frame: &mut Frame, area: Rect, title: &str, text: &str, width: u16
         .block(block)
         .alignment(Alignment::Left);
     frame.render_widget(paragraph, popup);
+}
+
+/// 渲染到测试后端并返回逐行文本（自检与快照测试用）。
+#[cfg(test)]
+fn render_lines(app: &mut App, width: u16, height: u16) -> Vec<String> {
+    let backend = TestBackend::new(width, height);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|frame| app.render(frame)).unwrap();
+    let buffer = terminal.backend().buffer();
+    let mut lines = Vec::new();
+    for y in 0..buffer.area.height {
+        let mut line = String::new();
+        let mut x = 0;
+        while x < buffer.area.width {
+            let symbol = buffer[(x, y)].symbol();
+            line.push_str(symbol);
+            x += unicode_width::UnicodeWidthStr::width(symbol).max(1) as u16;
+        }
+        lines.push(line);
+    }
+    lines
 }
 
 /// 渲染到测试后端并返回可见文本（自检与快照测试用）。
@@ -846,6 +871,32 @@ mod tests {
         }
         assert!(app.session.records().is_empty());
         assert!(app.session.demo_finished());
+    }
+
+    #[test]
+    fn multiple_pegs_render_on_same_row() {
+        let mut app = App::new(temp_dir());
+        // 两根柱子在同一行都有盘子：后画的柱子不得覆盖前一根
+        app.session.pegs = [vec![2], vec![1], Vec::new()];
+        let lines = render_lines(&mut app, 120, 40);
+        let ground = lines
+            .iter()
+            .position(|line| line.contains('━'))
+            .expect("应渲染地面");
+        let cells: Vec<char> = lines[ground - 1].chars().collect();
+        let col = 120 / 3;
+        assert_ne!(cells[col / 2], ' ', "柱子 0 的盘子被覆盖");
+        assert_ne!(cells[col + col / 2], ' ', "柱子 1 的盘子被覆盖");
+    }
+
+    #[test]
+    fn paused_status_not_duplicated() {
+        let mut app = App::new(temp_dir());
+        app.session.set_mode(Mode::Auto);
+        app.session.start();
+        app.handle_key(KeyEvent::from(KeyCode::Char('p')));
+        let text = render_to_text(&mut app, 120, 40);
+        assert_eq!(text.matches("已暂停").count(), 1, "暂停提示不应重复");
     }
 
     #[test]
