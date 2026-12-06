@@ -70,7 +70,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxkbcommon-dev libwayland-dev libx11-dev \
-            libgl1-mesa-dev libegl1-mesa-dev xvfb
+            libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-x11-0 xvfb
 
       - name: Build release
         run: cargo build --release --locked
