@@ -382,11 +382,18 @@ impl App {
     }
 
     fn footer_widget(&self) -> Paragraph<'_> {
-        let line = Line::from(vec![Span::styled(
-            "←→/AD 选柱  回车/空格 确定  S 开始  P 暂停  N 下一步  +/- 间隔  L 层数  M 模式  R 记录  H 帮助  Q 退出",
-            Style::default().fg(Color::DarkGray),
-        )]);
-        Paragraph::new(vec![line])
+        // 分两行展示，避免窄终端把最后几个快捷键裁掉
+        let style = Style::default().fg(Color::DarkGray);
+        Paragraph::new(vec![
+            Line::from(Span::styled(
+                "←→/AD 选柱  回车/空格 确定  S 开始  P 暂停  N 下一步",
+                style,
+            )),
+            Line::from(Span::styled(
+                "+/- 间隔  L 层数  M 模式  R 记录  H 帮助  Q 退出",
+                style,
+            )),
+        ])
     }
 
     fn help_text(&self) -> String {
@@ -527,19 +534,22 @@ fn disk_cell(disk: u32, n: u32, col: u16) -> Vec<Span<'static>> {
         spans.push(Span::raw(" ".repeat(pad as usize)));
     }
     let label = disk.to_string();
+    let label_len = label.len();
     let bar_style = Style::default().fg(color);
-    if width as usize > label.len() + 2 {
-        let left = (width as usize - label.len()) / 2;
-        let right_bar = width as usize - label.len() - left;
+    let label_style = Style::default()
+        .fg(Color::Black)
+        .bg(color)
+        .add_modifier(Modifier::BOLD);
+    if width as usize > label_len {
+        // 数字两侧补满色块，整块看起来是实心的
+        let left = (width as usize - label_len) / 2;
+        let right_bar = width as usize - label_len - left;
         spans.push(Span::styled("█".repeat(left), bar_style));
-        spans.push(Span::styled(
-            label,
-            Style::default()
-                .fg(Color::Black)
-                .bg(color)
-                .add_modifier(Modifier::BOLD),
-        ));
+        spans.push(Span::styled(label, label_style));
         spans.push(Span::styled("█".repeat(right_bar), bar_style));
+    } else if width as usize == label_len {
+        // 盘宽刚好容纳数字（小盘）：整块底色上写数字
+        spans.push(Span::styled(label, label_style));
     } else {
         spans.push(Span::styled("█".repeat(width as usize), bar_style));
     }
@@ -871,6 +881,32 @@ mod tests {
         }
         assert!(app.session.records().is_empty());
         assert!(app.session.demo_finished());
+    }
+
+    #[test]
+    fn footer_fits_narrow_terminal() {
+        let mut app = App::new(temp_dir());
+        let text = render_to_text(&mut app, 100, 34);
+        assert!(text.contains("Q 退出"), "页脚最后一项不应被裁掉");
+        assert!(text.contains("N 下一步"));
+    }
+
+    #[test]
+    fn smallest_disk_shows_its_number() {
+        let mut app = App::new(temp_dir());
+        let lines = render_lines(&mut app, 120, 40);
+        let ground = lines
+            .iter()
+            .position(|line| line.contains('━'))
+            .expect("应渲染地面");
+        // 5 层开局：最上面一行是盘子 1
+        let top: Vec<char> = lines[ground - 5].chars().collect();
+        let col = 120 / 3;
+        assert!(
+            top[..col].contains(&'1'),
+            "最小盘应在其所在列显示编号 1：{}",
+            lines[ground - 5]
+        );
     }
 
     #[test]
