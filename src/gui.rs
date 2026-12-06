@@ -645,6 +645,9 @@ impl GuiApp {
 
         if self.anim.is_some() || self.session.auto_running || self.selftest {
             ctx.request_repaint_after(Duration::from_millis(16));
+        } else if self.session.elapsed_secs().is_some() {
+            // 挑战计时进行中：保持秒表刷新
+            ctx.request_repaint_after(Duration::from_millis(250));
         }
         if self.selftest && self.frames > 20 {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -700,7 +703,18 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             Ok(Box::new(app))
         }),
     )
-    .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)
+    .map_err(|err| -> Box<dyn std::error::Error> {
+        let message = err.to_string();
+        if message.to_lowercase().contains("opengl") {
+            format!(
+                "图形界面启动失败：需要 OpenGL 2.0 及以上支持（{message}）。\
+                 可改用 `--tui` 或 `--cli`。"
+            )
+            .into()
+        } else {
+            message.into()
+        }
+    })
 }
 
 impl GuiApp {
