@@ -115,7 +115,3 @@ python -m unittest -v
 ```
 
 覆盖：最优步数公式、最优解序列合法性、移动规则、任意盘面求解、记录持久化、进度解锁逻辑、TUI v1/v2 布局几何与按键状态机、未通关时的隐藏信息保密。
-
-## OpenCode 对话链接
-
-https://opncd.ai/share/VDkHjSN0
