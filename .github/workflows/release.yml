@@ -143,25 +143,39 @@ jobs:
         with:
           config: cliff.toml
           args: --latest --strip header
-          output: release-notes.md
+        env:
+          OUTPUT: release-notes.raw.md
+
+      - name: Prepare release notes
+        run: |
+          if [ -s release-notes.raw.md ]; then
+            cat -s release-notes.raw.md > release-notes.md
+          else
+            echo "::error::git-cliff 未生成发布说明"
+            echo "本次变更" > release-notes.md
+          fi
+          echo "---- 发布说明预览 ----"
+          head -20 release-notes.md
 
       - name: Generate full changelog
         uses: orhun/git-cliff-action@v4
         with:
           config: cliff.toml
-          output: CHANGELOG.md
+        env:
+          OUTPUT: CHANGELOG.md
 
       - name: Publish release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="release-notes.md"
-          if [ ! -s "$NOTES" ]; then
-            echo "本次变更" > "$NOTES"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # 重跑：覆盖资产并刷新正文
+            gh release upload "$TAG" release/* SHA256SUMS.txt CHANGELOG.md --clobber
+            gh release edit "$TAG" --notes-file release-notes.md
+          else
+            gh release create "$TAG" release/* SHA256SUMS.txt CHANGELOG.md \
+              --title "汉诺塔 $TAG" --notes-file release-notes.md --verify-tag
           fi
-          gh release create "$TAG" release/* SHA256SUMS.txt CHANGELOG.md \
-            --title "汉诺塔 $TAG" --notes-file "$NOTES" --verify-tag \
-            || gh release upload "$TAG" release/* SHA256SUMS.txt CHANGELOG.md --clobber
 
       - name: 回读校验
         env:

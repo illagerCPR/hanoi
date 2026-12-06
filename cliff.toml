@@ -14,7 +14,15 @@ body = """
 {% for commit in commits %}
 - {% if commit.scope %}**{{ commit.scope }}**：{% endif %}{{ commit.message }}\
 {% endfor %}
-{% endfor %}\n
+{% endfor %}
+{% set breaking = commits | filter(attribute="breaking", value=true) %}
+{% if breaking %}
+### 破坏性变更
+{% for commit in breaking %}
+- {% if commit.scope %}**{{ commit.scope }}**：{% endif %}{{ commit.message }}\
+{% if commit.breaking_description %}（{{ commit.breaking_description }}）{% endif %}
+{% endfor %}
+{% endif %}\n
 """
 footer = ""
 trim = true
